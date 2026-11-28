@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { ShieldCheck } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AuthScaffold, SignInFields, SocialSignInButtons } from '@/components/auth/AuthScaffold';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
 import { authErrorMessage, mfaSecretFromUri } from '@/lib/auth/errors';
+import { rememberAuthReturnTo } from '@/lib/auth/return-to';
 import { colors, radius, spacing } from '@/theme/tokens';
 import type { ChallengeType } from '@/lib/auth/service';
 
@@ -24,6 +25,10 @@ export default function SignInScreen() {
   const [setupUri, setSetupUri] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    rememberAuthReturnTo(returnTo);
+  }, [returnTo]);
 
   const destination = returnTo || '/';
 

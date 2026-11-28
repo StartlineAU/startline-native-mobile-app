@@ -22,6 +22,7 @@ import {
   type SignInResult,
   type SocialProvider,
 } from '@/lib/auth/service';
+import { clearAuthReturnTo } from '@/lib/auth/return-to';
 import type { UserProfile } from '@/types/api';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -185,9 +186,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const result = await signInAfterSignUp(email);
       if (result.done) {
         await finishAuthentication();
-        await persistPendingSignUpProfile();
+        const profilePersisted = await persistPendingSignUpProfile();
         await loadProfile();
-        if (mounted.current) setNeedsOnboarding(false);
+        if (mounted.current) setNeedsOnboarding(!profilePersisted);
       }
       return result;
     },
@@ -206,6 +207,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(async () => {
     await signOutLocally();
+    clearAuthReturnTo();
     queryClient.clear();
     if (mounted.current) {
       setIdentity(null);

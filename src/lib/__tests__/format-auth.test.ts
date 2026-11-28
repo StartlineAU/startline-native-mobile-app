@@ -1,4 +1,5 @@
 import { authErrorMessage, isAtLeast18, isPasswordValid, mfaSecretFromUri } from '@/lib/auth/errors';
+import { normalizeAuthReturnTo } from '@/lib/auth/return-to';
 import { formatDateTime, formatMoney, formatPrice, stripHtml } from '@/lib/format';
 
 describe('auth validation', () => {
@@ -26,6 +27,13 @@ describe('auth validation', () => {
     const error = new Error('Incorrect username or password.');
     error.name = 'NotAuthorizedException';
     expect(authErrorMessage(error)).toBe('Incorrect email or password.');
+  });
+
+  it('keeps only internal post-auth destinations', () => {
+    expect(normalizeAuthReturnTo('/register/abc?rsvp=1')).toBe('/register/abc?rsvp=1');
+    expect(normalizeAuthReturnTo('https://example.com')).toBeNull();
+    expect(normalizeAuthReturnTo('//example.com')).toBeNull();
+    expect(normalizeAuthReturnTo(null)).toBeNull();
   });
 });
 

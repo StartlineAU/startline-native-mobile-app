@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AuthScaffold, SocialSignInButtons } from '@/components/auth/AuthScaffold';
@@ -11,6 +11,7 @@ import { Field, Input } from '@/components/ui/Input';
 import { config } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { authErrorMessage, isAtLeast18, isPasswordValid } from '@/lib/auth/errors';
+import { rememberAuthReturnTo } from '@/lib/auth/return-to';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function SignUpScreen() {
@@ -27,6 +28,10 @@ export default function SignUpScreen() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState(false);
+
+  useEffect(() => {
+    rememberAuthReturnTo(returnTo);
+  }, [returnTo]);
 
   const submit = async () => {
     setError('');

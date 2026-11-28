@@ -34,6 +34,7 @@ import { withTurnstileRetry } from '@/lib/turnstile';
 import {
   emptyParticipant,
   isWaveOpen,
+  matchParticipantsToTickets,
   priceForTickets,
   splitFullName,
   ticketLabels,
@@ -364,10 +365,7 @@ function StandardRegistrationFlow({
     }
     const labels = ticketLabels(openWaves, quantities);
     setParticipants((current) =>
-      labels.map((label, index) => {
-        const existing = current[index];
-        return existing ? { ...existing, waveLabel: label } : prefillParticipant(label, index);
-      }),
+      matchParticipantsToTickets(current, labels, prefillParticipant),
     );
     setErrors({});
     setUseSharedContact(labels.length > 1);

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { MailCheck } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AuthScaffold } from '@/components/auth/AuthScaffold';
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Input';
 import { useAuth } from '@/context/AuthContext';
 import { authErrorMessage } from '@/lib/auth/errors';
+import { rememberAuthReturnTo } from '@/lib/auth/return-to';
 import { colors, radius, spacing } from '@/theme/tokens';
 
 export default function VerifyEmailScreen() {
@@ -21,6 +22,10 @@ export default function VerifyEmailScreen() {
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+
+  useEffect(() => {
+    rememberAuthReturnTo(returnTo);
+  }, [returnTo]);
 
   const confirm = async () => {
     setError('');

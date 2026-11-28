@@ -59,22 +59,24 @@ export function priceForTickets(
   feeStructure: string,
 ): { subtotalCents: number; feeCents: number; totalCents: number; ticketCount: number } {
   let subtotalCents = 0;
+  let feeCents = 0;
   let ticketCount = 0;
   for (const [label, quantity] of Object.entries(quantities)) {
     if (quantity <= 0) continue;
     const wave = waves.find((item) => item.label === label);
     if (!wave) continue;
-    const price = Number(wave.price ?? 0);
-    subtotalCents += Math.round(price * 100) * quantity;
+    const priceCents = Math.round(Number(wave.price ?? 0) * 100);
+    subtotalCents += priceCents * quantity;
     ticketCount += quantity;
-  }
 
-  // Mirrors calculatePlatformFee in the web app: one percentage-plus-fixed
-  // fee against the whole order, never a fixed charge per ticket.
-  const feeCents =
-    feeStructure === 'athlete' && subtotalCents > 0
-      ? Math.round(subtotalCents * PLATFORM_FEE_RATE) + Math.round(PLATFORM_FEE_FIXED * 100)
-      : 0;
+    // Mirrors calculatePlatformFee in the web app: the percentage-plus-fixed
+    // fee is charged per ticket, and a free ticket never carries the fixed fee.
+    if (feeStructure === 'athlete' && priceCents > 0) {
+      feeCents +=
+        (Math.round(priceCents * PLATFORM_FEE_RATE) + Math.round(PLATFORM_FEE_FIXED * 100)) *
+        quantity;
+    }
+  }
 
   return { subtotalCents, feeCents, totalCents: subtotalCents + feeCents, ticketCount };
 }
@@ -88,6 +90,37 @@ export function ticketLabels(
     for (let i = 0; i < (quantities[wave.label] ?? 0); i += 1) labels.push(wave.label);
   }
   return labels;
+}
+
+/**
+ * Reconcile the participant forms with the current ticket slots.
+ *
+ * Ticket slots are ordered by tier, so removing a tier shifts every later slot
+ * one place forward. Matching by tier first and then by the remaining ticket
+ * keeps a participant's personal, emergency and medical details attached to
+ * the ticket they were entered for as the order changes.
+ */
+export function matchParticipantsToTickets(
+  previous: RegistrationParticipant[],
+  labels: string[],
+  createParticipant: (label: string, index: number) => RegistrationParticipant,
+): RegistrationParticipant[] {
+  const used = previous.map(() => false);
+
+  return labels.map((label, index) => {
+    let matchIndex = previous.findIndex(
+      (participant, participantIndex) =>
+        !used[participantIndex] && participant.waveLabel === label,
+    );
+
+    if (matchIndex === -1) matchIndex = used.indexOf(false);
+
+    const matched = matchIndex === -1 ? undefined : previous[matchIndex];
+    if (!matched) return createParticipant(label, index);
+
+    used[matchIndex] = true;
+    return { ...matched, waveLabel: label };
+  });
 }
 
 export function validateParticipant(

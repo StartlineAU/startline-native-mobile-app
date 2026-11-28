@@ -12,6 +12,7 @@ import { config } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { authErrorMessage, isAtLeast18 } from '@/lib/auth/errors';
+import { takeAuthReturnTo } from '@/lib/auth/return-to';
 import { colors, spacing } from '@/theme/tokens';
 
 export default function OnboardingScreen() {
@@ -39,7 +40,7 @@ export default function OnboardingScreen() {
         body: { dateOfBirth },
       });
       await auth.completeOnboarding();
-      router.replace('/');
+      router.replace(takeAuthReturnTo());
     } catch (err) {
       setError(authErrorMessage(err));
     } finally {

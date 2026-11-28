@@ -2,6 +2,7 @@ import {
   emptyParticipant,
   isAtLeast,
   isWaveOpen,
+  matchParticipantsToTickets,
   priceForTickets,
   ticketLabels,
   validateEmergencyContact,
@@ -18,9 +19,16 @@ describe('registration pricing', () => {
   it('adds the platform fee per paid ticket for athlete-paid events', () => {
     const price = priceForTickets(waves, { General: 2 }, 'athlete');
     expect(price.subtotalCents).toBe(20_000);
-    expect(price.feeCents).toBe(790 + 145);
-    expect(price.totalCents).toBe(20_935);
+    expect(price.feeCents).toBe((395 + 145) * 2);
+    expect(price.totalCents).toBe(21_080);
     expect(price.ticketCount).toBe(2);
+  });
+
+  it('matches the backend fee for mixed-tier orders', () => {
+    const price = priceForTickets(waves, { 'Early bird': 1, General: 1 }, 'athlete');
+    expect(price.subtotalCents).toBe(17_500);
+    expect(price.feeCents).toBe(296 + 145 + 395 + 145);
+    expect(price.totalCents).toBe(18_481);
   });
 
   it('does not add a fee when the organiser pays it', () => {
@@ -58,6 +66,24 @@ describe('ticket selection', () => {
 
   it('closes a tier after its close date', () => {
     expect(isWaveOpen({ label: 'Closed', date: '2026-11-07' }, '2026-11-08')).toBe(false);
+  });
+
+  it('keeps participant details with the same ticket tier when the order changes', () => {
+    const previous = [
+      { ...emptyParticipant('Early bird'), firstName: 'Early', lastName: 'Athlete' },
+      { ...emptyParticipant('General'), firstName: 'General', lastName: 'Athlete' },
+    ];
+    const createParticipant = (label: string) => emptyParticipant(label);
+
+    expect(matchParticipantsToTickets(previous, ['General'], createParticipant)).toEqual([
+      expect.objectContaining({ firstName: 'General', lastName: 'Athlete', waveLabel: 'General' }),
+    ]);
+    expect(
+      matchParticipantsToTickets(previous, ['General', 'General'], createParticipant),
+    ).toEqual([
+      expect.objectContaining({ firstName: 'General', waveLabel: 'General' }),
+      expect.objectContaining({ firstName: 'Early', waveLabel: 'General' }),
+    ]);
   });
 });
 

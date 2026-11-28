@@ -192,18 +192,25 @@ export async function signInAfterSignUp(email: string): Promise<SignInResult> {
  * The Cognito sign-up attributes are not automatically copied onto the Prisma
  * User row. Persist the name and date of birth after the app session exists so
  * a newly verified athlete is not asked for the same details again.
+ *
+ * Returns false when the copy failed, so the caller can keep the onboarding
+ * gate in place instead of silently accepting an incomplete profile.
  */
-export async function persistPendingSignUpProfile(): Promise<void> {
-  if (!pendingSignUpProfile) return;
+export async function persistPendingSignUpProfile(): Promise<boolean> {
+  if (!pendingSignUpProfile) return true;
   const profile = pendingSignUpProfile;
-  pendingSignUpProfile = null;
-  await apiRequest('/api/user/profile', {
-    method: 'PUT',
-    auth: 'required',
-    body: profile,
-  }).catch(() => {
-    // The onboarding gate remains the fallback if this best-effort copy fails.
-  });
+  try {
+    await apiRequest('/api/user/profile', {
+      method: 'PUT',
+      auth: 'required',
+      body: profile,
+    });
+    pendingSignUpProfile = null;
+    return true;
+  } catch {
+    // Keep the pending profile so the caller can keep requiring onboarding.
+    return false;
+  }
 }
 
 export async function resendSignUpCode(email: string): Promise<void> {
