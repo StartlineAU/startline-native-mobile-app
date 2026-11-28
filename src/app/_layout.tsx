@@ -76,6 +76,7 @@ export default function RootLayout() {
                   options={{ animation: 'slide_from_bottom', presentation: 'card' }}
                 />
                 <Stack.Screen name="auth" options={{ animation: 'slide_from_bottom' }} />
+                <Stack.Screen name="tickets/[eventId]" />
                 <Stack.Screen name="profile/edit" />
                 <Stack.Screen name="support" />
                 <Stack.Screen name="settings" />

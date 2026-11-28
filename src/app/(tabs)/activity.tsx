@@ -382,6 +382,17 @@ function RegistrationCard({ registration }: { registration: UserRegistration }) 
       )}
 
       <View style={styles.entryActions}>
+        {active ? (
+          <Pressable
+            onPress={() => router.push(`/tickets/${event.id}` as never)}
+            style={styles.inlineAction}>
+            <Ticket size={14} color={colors.primary} />
+            <AppText variant="meta" style={styles.accent}>
+              View ticket
+            </AppText>
+          </Pressable>
+        ) : null}
+
         <Pressable
           onPress={() =>
             router.push(`/events/${event.id}` as never)

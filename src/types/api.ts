@@ -136,6 +136,58 @@ export interface UserRegistration {
   };
 }
 
+export type TicketEntryStatus = 'CONFIRMED' | 'REFUND_REQUESTED' | 'REFUNDED';
+
+export interface AthleteTicketEntry {
+  id: string;
+  athleteName: string;
+  status: TicketEntryStatus;
+  ticketLabel: string | null;
+  waveLabel: string | null;
+  waveStartTime: string | null;
+  bibNumber: string | null;
+  checkedInAt: string | null;
+  /** A team place bought before the athlete's details were supplied. */
+  detailsPending: boolean;
+  /** Opaque QR credential. Null once the entry is withdrawn. */
+  qrPayload: string | null;
+}
+
+export interface AthleteTicketAnnouncement {
+  id: string;
+  title: string;
+  bodyHtml: string;
+  createdAt: string;
+}
+
+export interface AthleteTicket {
+  event: {
+    id: string;
+    title: string;
+    discipline: string;
+    status: string;
+    eventDate: string;
+    endDate: string | null;
+    startTime: string;
+    endTime: string;
+    timeZone: string;
+    venue: string;
+    address: string | null;
+    city: string;
+    state: string;
+    coverImageUrl: string | null;
+    showsWaves: boolean;
+    showsBibs: boolean;
+    organiser: {
+      id: string;
+      orgName: string | null;
+      logoUrl: string | null;
+    };
+  };
+  entries: AthleteTicketEntry[];
+  announcements: AthleteTicketAnnouncement[];
+}
+
 export interface UserNotification {
   id: string;
   type: string;

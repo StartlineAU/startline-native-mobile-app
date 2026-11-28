@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { apiRequest } from '@/lib/api';
 import type {
+  AthleteTicket,
   EventDetailResponse,
   EventListResponse,
   FollowingOrganiser,
@@ -181,6 +182,18 @@ export function useToggleSavedEvent() {
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ['saved-events'] });
     },
+  });
+}
+
+export function useAthleteTicket(eventId: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['athlete-ticket', eventId],
+    enabled: enabled && Boolean(eventId),
+    queryFn: ({ signal }) =>
+      apiRequest<AthleteTicket>(`/api/user/tickets/${encodeURIComponent(eventId!)}`, {
+        signal,
+        auth: 'required',
+      }),
   });
 }
 
