@@ -83,11 +83,21 @@ Paid registrations are still created by the web Stripe webhook, so the app shows
 - Bundle/application ID: `com.startlineau.app`
 - URL scheme: `com.startlineau.app://`
 - OAuth callback: `com.startlineau.app://auth/callback`
-- Universal links: `https://startlineau.com/events/*` and `/activity*`
+- Universal links: `https://startlineau.com/events/*`, `/activity*` and `/checkin/*`
 
 Apple Team ID, Android signing fingerprints and store credentials are not
 committed. They must be configured before an association file or store build is
 published.
+
+## Android release
+
+Android ships as a signed AAB through Google Play. The native project is
+generated with Continuous Native Generation; never commit `android/`.
+
+The release runbook lives in [docs/android-release.md](docs/android-release.md).
+It covers the Play Console record, EAS upload keystore ownership and backups,
+Play App Signing fingerprints, the assetlinks file in `startline-web-app`, App
+Links verification and the internal-testing device pass.
 
 ## Runtime configuration
 
