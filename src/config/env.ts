@@ -37,6 +37,8 @@ export const config = {
   termsUrl: publicEnv(PUBLIC_ENV.termsUrl) || 'https://startlineau.com/terms',
   privacyUrl: publicEnv(PUBLIC_ENV.privacyUrl) || 'https://startlineau.com/privacy',
   oauthRedirectUri: 'com.startlineau.app://auth/callback',
+  // Must also be allow-listed in the Cognito app client's logout URLs.
+  oauthLogoutUri: 'com.startlineau.app://auth/sign-out',
 } as const;
 
 export const cognitoConfigured = Boolean(

@@ -1,5 +1,5 @@
 import { config } from '@/config/env';
-import { getApiAuthHeaders } from '@/lib/auth/api-auth';
+import { getApiAuthHeaders, notifyAuthFailure } from '@/lib/auth/api-auth';
 import type { ApiErrorBody } from '@/types/api';
 
 type ApiOptions = {
@@ -40,6 +40,8 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
   if (auth === 'required') {
     const authHeaders = await getApiAuthHeaders();
     if (!authHeaders.Authorization) {
+      // The stored session is gone or could not be refreshed.
+      notifyAuthFailure();
       throw new ApiError('Sign in to continue.', 401);
     }
     Object.assign(headers, authHeaders);
@@ -70,6 +72,10 @@ export async function apiRequest<T>(path: string, options: ApiOptions = {}): Pro
     : ({} as T & ApiErrorBody);
 
   if (!response.ok) {
+    // An authenticated request rejected with 401 means the bearer token is no
+    // longer trusted. Move the app back to signed-out instead of leaving the
+    // athlete on a screen that can never load.
+    if (response.status === 401 && auth !== 'none') notifyAuthFailure();
     throw new ApiError(
       payload.error || `Request failed (${response.status}).`,
       response.status,

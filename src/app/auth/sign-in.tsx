@@ -124,7 +124,7 @@ export default function SignInScreen() {
     setError('');
     setLoading(true);
     try {
-      const result = await auth.signInWithProvider(provider);
+      const result = await auth.signInWithProvider(provider, returnTo);
       if (result.done) finish();
     } catch (err) {
       setError(authErrorMessage(err));

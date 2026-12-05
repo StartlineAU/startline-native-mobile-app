@@ -103,6 +103,7 @@ export function SocialSignInButtons({ onProvider }: { onProvider: (provider: 'go
       {config.socialProviders.map((provider) => (
         <Button
           key={provider}
+          testID={`social-${provider}`}
           label={provider === 'google' ? 'Continue with Google' : 'Continue with Apple'}
           variant="outline"
           onPress={() => onProvider(provider)}

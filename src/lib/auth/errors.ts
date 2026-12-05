@@ -36,6 +36,23 @@ export function authErrorMessage(error: unknown): string {
   }
 }
 
+/**
+ * Errors that mean the stored refresh token can never be used again. Amplify
+ * preserves tokens for transient failures such as timeouts, so only these
+ * should move the app back to signed-out.
+ */
+export function isSessionExpiredError(name: string | undefined): boolean {
+  if (!name) return false;
+  return [
+    'NotAuthorizedException',
+    'TokenRevokedException',
+    'UserNotFoundException',
+    'PasswordResetRequiredException',
+    'UserNotConfirmedException',
+    'RefreshTokenReuseException',
+  ].some((candidate) => name.startsWith(candidate));
+}
+
 export function isPasswordValid(password: string): boolean {
   return (
     password.length >= 8 &&

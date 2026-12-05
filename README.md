@@ -24,12 +24,24 @@ The app derives the local API host from the Expo development server, so a
 physical device can reach the web app running on the development machine.
 Override it with `EXPO_PUBLIC_API_URL` if needed.
 
-Native modules such as Stripe require a development build:
+Native modules such as Stripe require a development build. Build and run it
+locally; a cloud build service is not required:
 
 ```bash
-npx expo run:ios
-npx expo run:android
+pnpm ios
+pnpm android
 ```
+
+`pnpm start` serves the JavaScript bundle to the installed development build.
+Values in `.env.local` are inlined at bundle time, so restart Metro after
+changing them. Use the staging Cognito pool, client and domain for local work;
+the production values belong only in a production build. Copy the staging
+environment's `NEXT_PUBLIC_COGNITO_USER_POOL_ID`, `_CLIENT_ID`, `_DOMAIN` and
+`NEXT_PUBLIC_SOCIAL_SIGN_IN` into `.env.local` under the matching
+`EXPO_PUBLIC_` names.
+
+A remote build service can also compile the app, but local builds keep the
+simulator, Metro and the native debugger on the same machine.
 
 ## Checks
 
@@ -56,9 +68,46 @@ The auth flow defaults to the shared seed athlete
 `sarah.mitchell@startline.test` / `Password123!`; override `SEED_EMAIL` and
 `SEED_PASSWORD` with `-e` for another development account.
 
+Deep links can be exercised with the app scheme. Replace `EVENT_ID` with a
+seeded event:
+
+```bash
+maestro --device <simulator-udid> test -e EVENT_ID=<event-id> maestro/athlete-deeplinks.yaml
+# or directly:
+xcrun simctl openurl booted "com.startlineau.app://checkin/<event-id>"
+adb shell am start -W -a android.intent.action.VIEW \
+  -d "com.startlineau.app://checkin/<event-id>" com.startlineau.app
+```
+
+HTTPS links (`https://startlineau.com/events/...`) need the association files
+and signed builds covered by issues #2 and #3.
+
 Unsigned Simulator builds cannot access the Keychain. In development only,
 SecureStore falls back to in-memory token storage so sign-in can be tested; the
-fallback is never used in a production build.
+fallback is never used in a production build. If a signed build logs
+`SecureStore is unavailable`, the session cannot be persisted — check the
+signing setup rather than shipping that build.
+
+## Sessions and social sign-in
+
+Google and Apple sign-in run in the system browser, because Google refuses
+OAuth inside embedded webviews. Cognito returns the authorization code to
+`com.startlineau.app://auth/callback`.
+
+- The PKCE verifier, OAuth state and intended destination are kept in
+  SecureStore for 15 minutes. If the operating system kills the app while the
+  browser is open, `/auth/callback` finishes the exchange on relaunch instead
+  of abandoning the sign-in.
+- Tokens are stored with Amplify's chunked SecureStore adapter. Refreshing on
+  relaunch uses the stored refresh token against the user pool; no Cognito
+  session secret lives in the app.
+- Signing out of a social session also opens Cognito's hosted `/logout`
+  endpoint so the next sign-in asks which account to use. The app returns
+  through `com.startlineau.app://auth/sign-out`, which must be allow-listed in
+  the app client's `logout_urls`.
+- When the API rejects a token with `401`, the app clears the unusable session
+  and protected screens fall back to their signed-out state. A failed token
+  refresh does the same, but only for errors that cannot be retried.
 
 ## Backend integration
 

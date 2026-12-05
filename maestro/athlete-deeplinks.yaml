@@ -1,0 +1,28 @@
+appId: com.startlineau.app
+name: Deep links into events, activity and check-in
+# Run against a signed-out install with a seeded event:
+#   maestro test -e EVENT_ID=<event-id> maestro/athlete-deeplinks.yaml
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: ".*Find your.*"
+    timeout: 90000
+
+- openLink: "com.startlineau.app://events/${EVENT_ID}"
+- extendedWaitUntil:
+    visible: "Event overview"
+    timeout: 30000
+
+# Activity is protected, so a signed-out link lands on sign-in and keeps the
+# destination for after authentication.
+- openLink: "com.startlineau.app://activity"
+- extendedWaitUntil:
+    visible: ".*Welcome.*"
+    timeout: 30000
+
+# Check-in renders its own signed-out state rather than redirecting.
+- openLink: "com.startlineau.app://checkin/${EVENT_ID}"
+- extendedWaitUntil:
+    visible: ".*Sign in to check in.*"
+    timeout: 30000
