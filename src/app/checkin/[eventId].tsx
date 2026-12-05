@@ -39,23 +39,28 @@ type CheckInResponse = {
 
 export default function CheckInScreen() {
   const auth = useAuth();
-  const params = useLocalSearchParams<{ eventId: string; registration?: string }>();
+  const params = useLocalSearchParams<{
+    eventId: string;
+    registration?: string;
+    shortCode?: string;
+  }>();
   const eventId = Array.isArray(params.eventId) ? params.eventId[0] : params.eventId;
   const registrationId = Array.isArray(params.registration)
     ? params.registration[0]
     : params.registration;
+  const shortCode = Array.isArray(params.shortCode) ? params.shortCode[0] : params.shortCode;
 
   const query = useQuery({
-    queryKey: ['checkin', eventId, registrationId, auth.status],
+    queryKey: ['checkin', eventId, registrationId, shortCode, auth.status],
     enabled: Boolean(eventId) && auth.status === 'authenticated',
     queryFn: ({ signal }) => {
       const suffix = registrationId
         ? `?registrationId=${encodeURIComponent(registrationId)}`
         : '';
-      return apiRequest<CheckInResponse>(
-        `/api/checkin/${encodeURIComponent(eventId)}${suffix}`,
-        { signal, auth: 'required' },
-      );
+      const path = shortCode
+        ? `/api/checkin/${encodeURIComponent(eventId)}/${encodeURIComponent(shortCode)}`
+        : `/api/checkin/${encodeURIComponent(eventId)}${suffix}`;
+      return apiRequest<CheckInResponse>(path, { signal, auth: 'required' });
     },
   });
 
@@ -84,7 +89,11 @@ export default function CheckInScreen() {
               onPress={() =>
                 router.push({
                   pathname: '/auth/sign-in',
-                  params: { returnTo: `/checkin/${eventId}` },
+                  params: {
+                    returnTo: shortCode
+                      ? `/checkin/${eventId}?shortCode=${encodeURIComponent(shortCode)}`
+                      : `/checkin/${eventId}`,
+                  },
                 })
               }
             />
