@@ -147,9 +147,7 @@ export interface AthleteTicketEntry {
   waveStartTime: string | null;
   bibNumber: string | null;
   checkedInAt: string | null;
-  /** A team place bought before the athlete's details were supplied. */
   detailsPending: boolean;
-  /** Opaque QR credential. Null once the entry is withdrawn. */
   qrPayload: string | null;
 }
 

@@ -69,8 +69,6 @@ export function priceForTickets(
     subtotalCents += priceCents * quantity;
     ticketCount += quantity;
 
-    // Mirrors calculatePlatformFee in the web app: the percentage-plus-fixed
-    // fee is charged per ticket, and a free ticket never carries the fixed fee.
     if (feeStructure === 'athlete' && priceCents > 0) {
       feeCents +=
         (Math.round(priceCents * PLATFORM_FEE_RATE) + Math.round(PLATFORM_FEE_FIXED * 100)) *
@@ -92,14 +90,6 @@ export function ticketLabels(
   return labels;
 }
 
-/**
- * Reconcile the participant forms with the current ticket slots.
- *
- * Ticket slots are ordered by tier, so removing a tier shifts every later slot
- * one place forward. Matching by tier first and then by the remaining ticket
- * keeps a participant's personal, emergency and medical details attached to
- * the ticket they were entered for as the order changes.
- */
 export function matchParticipantsToTickets(
   previous: RegistrationParticipant[],
   labels: string[],

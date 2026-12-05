@@ -134,8 +134,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const session = await provisionAppSession();
         if (!cancelled) setNeedsOnboarding(Boolean(session.needsOnboarding));
       } catch {
-        // A native client may be signed in to Cognito before the API token
-        // adapter is deployed. Keep the Cognito session and retry the profile.
       }
       await loadProfile();
     })().catch(() => {

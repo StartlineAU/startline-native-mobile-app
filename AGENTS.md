@@ -69,6 +69,14 @@ database and an installed development build. Keep selectors stable with
 Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
+## Comments
+
+- Treat comments as tech debt. If code needs a comment to explain it, rename,
+  restructure, type it or add a test instead.
+- Do not add narrative comments or commented-out code.
+- Keep comments only for tool directives, licence notices, generated-file
+  markers and externally consumed API documentation.
+
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
