@@ -14,9 +14,6 @@ export function OnboardingGate() {
     const onOnboarding = segments[0] === 'auth' && segments[1] === 'onboarding';
     if (onOnboarding) return;
 
-    // If auth has already reached the intended screen, keep that destination
-    // for the end of onboarding. Auth screens themselves preserve the original
-    // returnTo from their route params.
     if (segments[0] !== 'auth') rememberAuthReturnTo(pathname);
     router.replace('/auth/onboarding');
   }, [auth.status, auth.needsOnboarding, pathname, segments]);

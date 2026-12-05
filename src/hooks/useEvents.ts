@@ -57,12 +57,6 @@ type RawDetailEvent = Partial<PublicEvent> & {
   ticketDrops?: PublicWave[];
 };
 
-/**
- * The detail endpoint returns the web app's UserEvent shape (ticketDrops,
- * date, time, location), while the listing returns PublicEvent (waves,
- * eventDate, venue). Normalise it once here so every native screen has one
- * event shape.
- */
 function normaliseDetailEvent(raw: RawDetailEvent): PublicEvent {
   return {
     ...raw,

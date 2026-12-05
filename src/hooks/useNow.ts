@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 
-/** A render-stable clock that advances periodically for time-sensitive UI. */
 export function useNow(intervalMs = 30_000): number {
   const [now, setNow] = useState(() => Date.now());
 

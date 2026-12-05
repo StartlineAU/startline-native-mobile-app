@@ -152,9 +152,6 @@ const styles = StyleSheet.create({
   },
 });
 
-// Keep these as plain objects. Passing styles returned by StyleSheet.create
-// back into another StyleSheet.create registry does not preserve the native
-// styles on all platforms, which made the primary button's face transparent.
 const sizeStyles: Record<ButtonSize, ViewStyle> = {
   sm: { minHeight: 36, paddingHorizontal: spacing.md },
   md: { minHeight: 46, paddingHorizontal: spacing.lg },

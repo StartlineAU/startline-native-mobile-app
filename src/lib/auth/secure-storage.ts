@@ -7,10 +7,6 @@ const INDEX_KEY = 'startline.amplify.index';
 const CHUNK_SIZE = 1700;
 const WEB_PREFIX = 'startline.amplify.';
 
-// An unsigned iOS Simulator build has no Keychain application identifier, so
-// SecureStore refuses every operation. Keep a development-only, in-memory
-// fallback so auth can be exercised without weakening or persisting tokens in
-// real builds. Production still fails closed.
 const developmentMemory = new Map<string, string>();
 let warnedAboutDevelopmentFallback = false;
 

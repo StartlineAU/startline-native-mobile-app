@@ -12,13 +12,6 @@ function isChallengeError(error: unknown): boolean {
   );
 }
 
-/**
- * Ask the production website to run Cloudflare Turnstile in the system browser
- * and return its short-lived token through the app scheme.
- *
- * Staging and local development intentionally fail open on the server, so this
- * is only reached when the API explicitly asks a request for a bot check.
- */
 export async function requestTurnstileToken(): Promise<string> {
   if (!config.apiUrl) throw new ApiError('Turnstile is not configured.', 0);
 
@@ -37,7 +30,6 @@ export async function requestTurnstileToken(): Promise<string> {
   return token;
 }
 
-/** Retry one bot-protected request once after a hosted Turnstile challenge. */
 export async function withTurnstileRetry<T>(
   request: (turnstileToken?: string) => Promise<T>,
 ): Promise<T> {

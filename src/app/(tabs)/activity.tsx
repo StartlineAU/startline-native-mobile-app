@@ -92,7 +92,6 @@ export default function ActivityScreen() {
       });
       await queryClient.invalidateQueries({ queryKey: ['user-notifications'] });
     } catch {
-      // The feed is supplementary; a failed read marker must not block the screen.
     }
   };
 
