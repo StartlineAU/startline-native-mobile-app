@@ -83,11 +83,30 @@ Paid registrations are still created by the web Stripe webhook, so the app shows
 - Bundle/application ID: `com.startlineau.app`
 - URL scheme: `com.startlineau.app://`
 - OAuth callback: `com.startlineau.app://auth/callback`
-- Universal links: `https://startlineau.com/events/*`, `/activity*` and `/checkin/*`
+- Universal links: `https://startlineau.com/events/*`, `/activity` and
+  `/checkin/*`, on both `startlineau.com` and `www.startlineau.com`
 
 Apple Team ID, Android signing fingerprints and store credentials are not
 committed. They must be configured before an association file or store build is
 published.
+
+The website serves the matching association file. iOS only fetches
+`/.well-known/apple-app-site-association` when the app is installed or updated,
+so a fresh install is needed after the file or its paths change.
+
+## iOS release
+
+EAS build profiles map to the same-named EAS environments. The `production`
+profile also increments the build number remotely. The project is linked to
+`@startlineau/startline`.
+
+```bash
+pnpm dlx eas-cli@latest build --platform ios --profile production
+pnpm dlx eas-cli@latest submit --platform ios --profile production
+```
+
+`preview` produces an internal build for staging checks. The production binary
+must use the production API origin.
 
 ## Android release
 

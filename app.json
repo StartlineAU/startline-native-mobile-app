@@ -14,7 +14,8 @@
         "usesNonExemptEncryption": false
       },
       "associatedDomains": [
-        "applinks:startlineau.com"
+        "applinks:startlineau.com",
+        "applinks:www.startlineau.com"
       ]
     },
     "android": {
