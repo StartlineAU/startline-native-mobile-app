@@ -15,10 +15,18 @@ import { decodeJWT } from 'aws-amplify/auth';
 import { cognitoUserPoolsTokenProvider } from 'aws-amplify/auth/cognito';
 import * as AuthSession from 'expo-auth-session';
 import * as WebBrowser from 'expo-web-browser';
+import { Platform } from 'react-native';
 
 import { config, cognitoConfigured, socialSignInConfigured } from '@/config/env';
 import { apiRequest } from '@/lib/api';
 import { setApiAuthHeaderProvider } from '@/lib/auth/api-auth';
+import {
+  buildCognitoLogoutUrl,
+  encodePendingOAuth,
+  parsePendingOAuth,
+  PENDING_OAUTH_KEY,
+} from '@/lib/auth/oauth';
+import { normalizeAuthReturnTo } from '@/lib/auth/return-to';
 import { secureStorage } from '@/lib/auth/secure-storage';
 import type { UserProfile } from '@/types/api';
 
@@ -48,6 +56,17 @@ export type AuthIdentity = {
 let pendingSignUpPassword: string | null = null;
 let pendingSignUpProfile: { name: string; dateOfBirth: string } | null = null;
 let configured = false;
+
+/**
+ * True while `socialSignIn` is waiting on the system browser. The callback
+ * screen uses this to leave the exchange to the in-flight Promise instead of
+ * redeeming the same single-use code twice.
+ */
+let activeSocialFlow = false;
+
+export function isSocialFlowActive(): boolean {
+  return activeSocialFlow;
+}
 
 export function configureAuth() {
   if (configured || !cognitoConfigured) return;
@@ -237,46 +256,23 @@ export async function confirmPasswordReset(
   });
 }
 
-export async function socialSignIn(provider: SocialProvider): Promise<SignInResult> {
-  configureAuth();
-  if (!socialSignInConfigured) throw new Error('Social sign-in is not configured.');
-
-  const authorizationEndpoint = `https://${config.cognitoDomain}/oauth2/authorize`;
-  const tokenEndpoint = `https://${config.cognitoDomain}/oauth2/token`;
-  const request = new AuthSession.AuthRequest({
-    clientId: config.cognitoClientId,
-    redirectUri: config.oauthRedirectUri,
-    responseType: AuthSession.ResponseType.Code,
-    scopes: ['openid', 'email', 'profile', 'aws.cognito.signin.user.admin'],
-    usePKCE: true,
-    extraParams: {
-      identity_provider: provider === 'google' ? 'Google' : 'SignInWithApple',
-    },
-  });
-
-  const result = await request.promptAsync(
-    { authorizationEndpoint },
-    { preferEphemeralSession: false },
-  );
-  if (result.type === 'cancel' || result.type === 'dismiss') {
-    return { done: false };
+async function readPendingSocialSignIn() {
+  try {
+    return parsePendingOAuth(await secureStorage.getItem(PENDING_OAUTH_KEY));
+  } catch {
+    return null;
   }
-  if (result.type !== 'success' || !result.params.code) {
-    throw new Error(result.type === 'error' ? 'Social sign-in was refused.' : 'Sign-in failed.');
-  }
+}
 
-  const tokens = await AuthSession.exchangeCodeAsync(
-    {
-      clientId: config.cognitoClientId,
-      code: result.params.code,
-      redirectUri: config.oauthRedirectUri,
-      extraParams: request.codeVerifier
-        ? { code_verifier: request.codeVerifier }
-        : undefined,
-    },
-    { tokenEndpoint },
-  );
+export async function clearPendingSocialSignIn(): Promise<void> {
+  await secureStorage.removeItem(PENDING_OAUTH_KEY).catch(() => {});
+}
 
+async function storeSessionTokens(tokens: {
+  accessToken: string;
+  idToken?: string;
+  refreshToken?: string;
+}): Promise<void> {
   const accessToken = decodeJWT(tokens.accessToken);
   const idToken = tokens.idToken ? decodeJWT(tokens.idToken) : undefined;
   const issuedAt = Number(accessToken.payload.iat ?? 0) * 1000;
@@ -291,13 +287,139 @@ export async function socialSignIn(provider: SocialProvider): Promise<SignInResu
     },
   });
   await cognitoUserPoolsTokenProvider.tokenOrchestrator.setOAuthMetadata({ oauthSignIn: true });
-
-  return { done: true };
 }
 
-export async function signOutLocally(): Promise<void> {
+async function exchangeSocialCode(code: string, codeVerifier: string): Promise<void> {
+  const tokens = await AuthSession.exchangeCodeAsync(
+    {
+      clientId: config.cognitoClientId,
+      code,
+      redirectUri: config.oauthRedirectUri,
+      extraParams: { code_verifier: codeVerifier },
+    },
+    { tokenEndpoint: `https://${config.cognitoDomain}/oauth2/token` },
+  );
+  await storeSessionTokens(tokens);
+}
+
+export async function socialSignIn(
+  provider: SocialProvider,
+  options: { returnTo?: string | null } = {},
+): Promise<SignInResult> {
   configureAuth();
+  if (!socialSignInConfigured) throw new Error('Social sign-in is not configured.');
+
+  const authorizationEndpoint = `https://${config.cognitoDomain}/oauth2/authorize`;
+  const request = new AuthSession.AuthRequest({
+    clientId: config.cognitoClientId,
+    redirectUri: config.oauthRedirectUri,
+    responseType: AuthSession.ResponseType.Code,
+    scopes: ['openid', 'email', 'profile', 'aws.cognito.signin.user.admin'],
+    usePKCE: true,
+    extraParams: {
+      identity_provider: provider === 'google' ? 'Google' : 'SignInWithApple',
+    },
+  });
+
+  // Build the URL first so the verifier and state exist before the browser
+  // opens; a kill during sign-in otherwise loses the code exchange.
+  await request.makeAuthUrlAsync({ authorizationEndpoint });
+  if (!request.codeVerifier) throw new Error('Could not start social sign-in.');
+
+  await secureStorage
+    .setItem(
+      PENDING_OAUTH_KEY,
+      encodePendingOAuth({
+        state: request.state,
+        codeVerifier: request.codeVerifier,
+        returnTo: normalizeAuthReturnTo(options.returnTo),
+      }),
+    )
+    .catch(() => {});
+
+  // Stay marked as active until the code is exchanged, so the callback route
+  // never tries to redeem the same single-use code in parallel.
+  activeSocialFlow = true;
+  try {
+    const result = await request.promptAsync(
+      { authorizationEndpoint },
+      { preferEphemeralSession: false },
+    );
+
+    if (result.type === 'cancel' || result.type === 'dismiss') {
+      await clearPendingSocialSignIn();
+      return { done: false };
+    }
+    if (result.type !== 'success' || !result.params.code) {
+      await clearPendingSocialSignIn();
+      throw new Error(result.type === 'error' ? 'Social sign-in was refused.' : 'Sign-in failed.');
+    }
+
+    try {
+      await exchangeSocialCode(result.params.code, request.codeVerifier);
+    } finally {
+      await clearPendingSocialSignIn();
+    }
+
+    return { done: true };
+  } finally {
+    activeSocialFlow = false;
+  }
+}
+
+/**
+ * Finishes a social sign-in that returned through the app scheme after the
+ * app was restarted. Returns the route the athlete was originally heading to.
+ */
+export async function completeSocialSignInFromCallback(input: {
+  code: string;
+  state?: string | null;
+}): Promise<{ returnTo: string | null }> {
+  configureAuth();
+  if (!socialSignInConfigured) throw new Error('Social sign-in is not configured.');
+
+  const pending = await readPendingSocialSignIn();
+  await clearPendingSocialSignIn();
+  if (!pending) throw new Error('This sign-in has expired. Try again.');
+  if (!input.state || input.state !== pending.state) {
+    throw new Error('This sign-in could not be verified. Try again.');
+  }
+
+  await exchangeSocialCode(input.code, pending.codeVerifier);
+  return { returnTo: pending.returnTo };
+}
+
+/**
+ * Clears the Cognito browser session as well as the tokens on this device.
+ * `hostedLogout` is disabled when the API rejects a stale token, because that
+ * path must not interrupt the athlete with a browser window.
+ */
+export async function signOutLocally(
+  options: { hostedLogout?: boolean } = {},
+): Promise<void> {
+  configureAuth();
+  await clearPendingSocialSignIn();
   if (!cognitoConfigured) return;
+
+  const hostedLogout = options.hostedLogout ?? true;
+  if (hostedLogout && socialSignInConfigured && Platform.OS !== 'web') {
+    try {
+      const metadata = await cognitoUserPoolsTokenProvider.tokenOrchestrator.getOAuthMetadata();
+      if (metadata?.oauthSignIn) {
+        await WebBrowser.openAuthSessionAsync(
+          buildCognitoLogoutUrl({
+            domain: config.cognitoDomain,
+            clientId: config.cognitoClientId,
+            logoutUri: config.oauthLogoutUri,
+          }),
+          config.oauthLogoutUri,
+        );
+      }
+    } catch {
+      // A blocked or already-expired hosted session must not block sign-out.
+    }
+  }
+
   await signOut({ global: false }).catch(() => {});
   await secureStorage.clear().catch(() => {});
 }

@@ -1,7 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { Hub } from 'aws-amplify/utils';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { setAuthFailureHandler } from '@/lib/auth/api-auth';
+import { isSessionExpiredError } from '@/lib/auth/errors';
 import {
+  clearPendingSocialSignIn,
+  completeSocialSignInFromCallback,
   confirmPasswordReset,
   confirmSignInCode,
   confirmSignUpEmail,
@@ -22,7 +27,7 @@ import {
   type SignInResult,
   type SocialProvider,
 } from '@/lib/auth/service';
-import { clearAuthReturnTo } from '@/lib/auth/return-to';
+import { clearAuthReturnTo, rememberAuthReturnTo } from '@/lib/auth/return-to';
 import type { UserProfile } from '@/types/api';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -46,7 +51,8 @@ type AuthContextValue = {
   resendVerification: (email: string) => Promise<void>;
   forgotPassword: (email: string) => Promise<void>;
   resetPassword: (email: string, code: string, password: string) => Promise<void>;
-  signInWithProvider: (provider: SocialProvider) => Promise<SignInResult>;
+  signInWithProvider: (provider: SocialProvider, returnTo?: string | null) => Promise<SignInResult>;
+  completeSocialSignIn: (input: { code: string; state?: string | null }) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
   completeOnboarding: () => Promise<void>;
@@ -196,27 +202,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const signInWithProvider = useCallback(
-    async (provider: SocialProvider) => {
+    async (provider: SocialProvider, returnTo?: string | null) => {
       setError(null);
-      const result = await socialSignIn(provider);
+      const result = await socialSignIn(provider, { returnTo });
       if (result.done) await finishAuthentication();
       return result;
     },
     [finishAuthentication],
   );
 
+  const completeSocialSignIn = useCallback(
+    async (input: { code: string; state?: string | null }) => {
+      setError(null);
+      const { returnTo } = await completeSocialSignInFromCallback(input);
+      rememberAuthReturnTo(returnTo);
+      await finishAuthentication();
+    },
+    [finishAuthentication],
+  );
+
+  const resetLocalState = useCallback(() => {
+    if (!mounted.current) return;
+    setIdentity(null);
+    setProfile(null);
+    setNeedsOnboarding(false);
+    setStatus('unauthenticated');
+    setError(null);
+  }, []);
+
+  /**
+   * A rejected token means the session can never be used again. Clear it
+   * without opening the hosted-UI logout page, which would interrupt the
+   * athlete with a browser window mid-flow.
+   */
+  const expireSession = useCallback(async () => {
+    await signOutLocally({ hostedLogout: false }).catch(() => {});
+    await clearPendingSocialSignIn();
+    clearAuthReturnTo();
+    queryClient.clear();
+    resetLocalState();
+  }, [queryClient, resetLocalState]);
+
+  useEffect(() => {
+    setAuthFailureHandler(expireSession);
+    const unsubscribe = Hub.listen('auth', ({ payload }) => {
+      if (payload.event !== 'tokenRefresh_failure') return;
+      const name = (payload.data as { error?: { name?: string } } | undefined)?.error?.name;
+      if (isSessionExpiredError(name)) void expireSession();
+    });
+    return () => {
+      setAuthFailureHandler(null);
+      unsubscribe();
+    };
+  }, [expireSession]);
+
   const signOut = useCallback(async () => {
     await signOutLocally();
     clearAuthReturnTo();
     queryClient.clear();
-    if (mounted.current) {
-      setIdentity(null);
-      setProfile(null);
-      setNeedsOnboarding(false);
-      setStatus('unauthenticated');
-      setError(null);
-    }
-  }, [queryClient]);
+    resetLocalState();
+  }, [queryClient, resetLocalState]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -240,6 +285,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         await confirmPasswordReset(email, code, password);
       },
       signInWithProvider,
+      completeSocialSignIn,
       signOut,
       refreshProfile: loadProfile,
       completeOnboarding: async () => {
@@ -260,6 +306,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       confirmSignUp,
       signInWithProvider,
+      completeSocialSignIn,
       signOut,
       loadProfile,
     ],
