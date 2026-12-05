@@ -35,7 +35,10 @@ pnpm android
 `pnpm start` serves the JavaScript bundle to the installed development build.
 Values in `.env.local` are inlined at bundle time, so restart Metro after
 changing them. Use the staging Cognito pool, client and domain for local work;
-the production values belong only in a production build.
+the production values belong only in a production build. Copy the staging
+environment's `NEXT_PUBLIC_COGNITO_USER_POOL_ID`, `_CLIENT_ID`, `_DOMAIN` and
+`NEXT_PUBLIC_SOCIAL_SIGN_IN` into `.env.local` under the matching
+`EXPO_PUBLIC_` names.
 
 A remote build service can also compile the app, but local builds keep the
 simulator, Metro and the native debugger on the same machine.
