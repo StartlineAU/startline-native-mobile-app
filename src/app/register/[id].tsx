@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import {
   ArrowLeft,
   Check,
+  Clock,
   CreditCard,
   LogIn,
   ShieldCheck,
@@ -29,6 +30,11 @@ import { config } from '@/config/env';
 import { useAuth } from '@/context/AuthContext';
 import { useEventAvailability, useEventDetail } from '@/hooks/useEvents';
 import { apiRequest, apiErrorMessage } from '@/lib/api';
+import {
+  acceptCheckoutTerms,
+  STILL_CONFIRMING_MESSAGE,
+  waitForCheckoutConfirmation,
+} from '@/lib/checkout';
 import { formatMoney, formatTime } from '@/lib/format';
 import { withTurnstileRetry } from '@/lib/turnstile';
 import {
@@ -53,6 +59,17 @@ type Confirmation = {
   amountLabel: string;
   ticketSummary: string;
   count: number;
+};
+
+/**
+ * The card was accepted, but the backend has not recorded the entry yet. Held
+ * separately from `Confirmation` so the screen never calls a payment an entry
+ * before `/api/checkout/status` says the registration exists.
+ */
+type PendingPayment = {
+  confirmation: Confirmation;
+  clientSecret: string;
+  timedOut: boolean;
 };
 
 export default function RegisterScreen() {
@@ -150,7 +167,12 @@ function FreeRsvpFlow({ event, waves }: { event: PublicEvent; waves: PublicWave[
         ticketSummary: waveLabel,
         count: 1,
       });
-      await queryClient.invalidateQueries({ queryKey: ['user-registrations'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['user-registrations'] }),
+        queryClient.invalidateQueries({ queryKey: ['event-availability', event.id] }),
+        queryClient.invalidateQueries({ queryKey: ['event', event.id] }),
+        queryClient.invalidateQueries({ queryKey: ['athlete-ticket', event.id] }),
+      ]);
     } catch (err) {
       setError(apiErrorMessage(err));
     } finally {
@@ -295,6 +317,8 @@ function StandardRegistrationFlow({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null);
+  const [checkingPending, setCheckingPending] = useState(false);
 
   const availabilityByWave = useMemo(() => {
     const map: Record<string, { qty: number | null; confirmed: number }> = {};
@@ -435,6 +459,15 @@ function StandardRegistrationFlow({
     })),
   });
 
+  const refreshRegistrationState = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['user-registrations'] }),
+      queryClient.invalidateQueries({ queryKey: ['event-availability', event.id] }),
+      queryClient.invalidateQueries({ queryKey: ['event', event.id] }),
+      queryClient.invalidateQueries({ queryKey: ['athlete-ticket', event.id] }),
+    ]);
+  };
+
   const submitFree = async () => {
     const result = await withTurnstileRetry((turnstileToken) =>
       apiRequest<{ registrationIds: string[]; participantCount: number }>(
@@ -442,7 +475,8 @@ function StandardRegistrationFlow({
         {
           method: 'POST',
           auth: 'optional',
-          body: { ...orderPayload(), turnstileToken },
+          // The free route commits the entry, so it is the point of acceptance.
+          body: { ...orderPayload(), acceptedTerms: true, turnstileToken },
         },
       ),
     );
@@ -454,7 +488,7 @@ function StandardRegistrationFlow({
       ticketSummary: tierSummary,
       count: result.participantCount,
     });
-    await queryClient.invalidateQueries({ queryKey: ['user-registrations'] });
+    await refreshRegistrationState();
   };
 
   const submitPaid = async () => {
@@ -471,32 +505,80 @@ function StandardRegistrationFlow({
       }),
     );
 
+    // The backend records the waiver on the PaymentIntent here. Without it the
+    // entry is written with waiverAccepted false.
+    await acceptCheckoutTerms(checkout.clientSecret);
+
     const init = await initPaymentSheet({
       merchantDisplayName: 'Startline',
       paymentIntentClientSecret: checkout.clientSecret,
       returnURL: 'com.startlineau.app://stripe-redirect',
       allowsDelayedPaymentMethods: false,
       applePay: { merchantCountryCode: 'AU' },
-      googlePay: { merchantCountryCode: 'AU', testEnv: __DEV__ },
+      googlePay: {
+        merchantCountryCode: 'AU',
+        // A preview build is not __DEV__, but it can still be on a test key.
+        testEnv: config.stripePublishableKey.startsWith('pk_test_'),
+      },
       style: 'alwaysDark',
     });
     if (init.error) throw new Error(init.error.message);
 
     const result = await presentPaymentSheet();
     if (result.error) {
-      if (result.error.code !== 'Canceled') throw new Error(result.error.message);
+      if (result.error.code !== 'Canceled') {
+        throw new Error(result.error.message || 'Your card was declined. Try another card.');
+      }
       return;
     }
 
-    setConfirmation({
+    const paidConfirmation: Confirmation = {
       paid: true,
       reference: `SL-${checkout.paymentIntentId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
       email: participants[0]?.email ?? '',
       amountLabel: formatMoney(checkout.amount * 100),
       ticketSummary: tierSummary,
       count: checkout.participantCount,
-    });
-    await queryClient.invalidateQueries({ queryKey: ['user-registrations'] });
+    };
+
+    // PaymentSheet closing only means Stripe accepted the card. The backend
+    // still has to write the entries and capture it, so wait for that.
+    setPendingPayment({ confirmation: paidConfirmation, clientSecret: checkout.clientSecret, timedOut: false });
+    const outcome = await waitForCheckoutConfirmation(checkout.clientSecret);
+    if (outcome.state === 'confirmed') {
+      setPendingPayment(null);
+      setConfirmation(paidConfirmation);
+      await refreshRegistrationState();
+      return;
+    }
+    if (outcome.state === 'not_confirmed') {
+      // This intent cannot be used again; a retry starts a new checkout.
+      setPendingPayment(null);
+      throw new Error(outcome.message);
+    }
+    setPendingPayment((current) => (current ? { ...current, timedOut: true } : current));
+  };
+
+  const checkPendingPayment = async () => {
+    if (!pendingPayment) return;
+    setCheckingPending(true);
+    try {
+      const outcome = await waitForCheckoutConfirmation(pendingPayment.clientSecret, {
+        timeoutMs: 30_000,
+      });
+      if (outcome.state === 'confirmed') {
+        setConfirmation(pendingPayment.confirmation);
+        setPendingPayment(null);
+        await refreshRegistrationState();
+      } else if (outcome.state === 'not_confirmed') {
+        setPendingPayment(null);
+        setError(outcome.message);
+      } else {
+        setPendingPayment((current) => (current ? { ...current, timedOut: true } : current));
+      }
+    } finally {
+      setCheckingPending(false);
+    }
   };
 
   const confirm = async () => {
@@ -515,6 +597,17 @@ function StandardRegistrationFlow({
       setSubmitting(false);
     }
   };
+
+  if (pendingPayment) {
+    return (
+      <PaymentPendingView
+        event={event}
+        pending={pendingPayment}
+        checking={checkingPending || submitting}
+        onCheckAgain={() => void checkPendingPayment()}
+      />
+    );
+  }
 
   if (confirmation) {
     return <ConfirmationView event={event} confirmation={confirmation} />;
@@ -815,6 +908,61 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+function PaymentPendingView({
+  event,
+  pending,
+  checking,
+  onCheckAgain,
+}: {
+  event: PublicEvent;
+  pending: PendingPayment;
+  checking: boolean;
+  onCheckAgain: () => void;
+}) {
+  return (
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <ScrollView contentContainerStyle={styles.confirmation}>
+        <View style={styles.confirmationIcon}>
+          <Clock size={30} color={colors.primary} strokeWidth={2.5} />
+        </View>
+        <AppText variant="eyebrow">Payment received</AppText>
+        <AppText variant="displayItalic" style={styles.confirmationTitle}>
+          Finalising{'\n'}
+          <AppText variant="displayItalic" style={styles.accent}>
+            entry.
+          </AppText>
+        </AppText>
+        <AppText variant="body" style={styles.confirmationCopy}>
+          {pending.timedOut
+            ? STILL_CONFIRMING_MESSAGE
+            : `We've received your payment and are confirming your place at ${event.title}. This usually takes a few seconds.`}
+        </AppText>
+
+        <Card style={styles.receipt}>
+          <SummaryRow label="Reference" value={pending.confirmation.reference} />
+          <SummaryRow label="Event" value={event.title} />
+          <SummaryRow label="Tickets" value={pending.confirmation.ticketSummary} />
+          <SummaryRow label="Amount paid" value={pending.confirmation.amountLabel} />
+          <SummaryRow label="Sent to" value={pending.confirmation.email} />
+        </Card>
+
+        <View style={styles.confirmationActions}>
+          <Button
+            label={checking ? 'Checking' : 'Check again'}
+            onPress={onCheckAgain}
+            loading={checking}
+          />
+          <Button
+            label="Back to event"
+            variant="outline"
+            onPress={() => router.replace(`/events/${event.slug ?? event.id}` as never)}
+          />
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
 function ConfirmationView({
   event,
   confirmation,
@@ -830,18 +978,18 @@ function ConfirmationView({
           <Check size={30} color={colors.primary} strokeWidth={2.5} />
         </View>
         <AppText variant="eyebrow">
-          {confirmation.paid ? 'Payment received' : "You're in"}
+          {confirmation.paid ? 'Payment confirmed' : "You're in"}
         </AppText>
         <AppText variant="displayItalic" style={styles.confirmationTitle}>
-          {confirmation.paid ? 'Entry being' : 'Registration'}
+          {confirmation.paid ? 'You are' : 'Registration'}
           {'\n'}
           <AppText variant="displayItalic" style={styles.accent}>
-            {confirmation.paid ? 'confirmed.' : 'confirmed.'}
+            confirmed.
           </AppText>
         </AppText>
         <AppText variant="body" style={styles.confirmationCopy}>
           {confirmation.paid
-            ? `Your ${confirmation.count > 1 ? `${confirmation.count} entries are` : 'entry is'} being confirmed for ${event.title}. Keep an eye on ${confirmation.email} for the receipt and final confirmation.`
+            ? `Your ${confirmation.count > 1 ? `${confirmation.count} entries are` : 'entry is'} confirmed for ${event.title}. A receipt is on its way to ${confirmation.email}.`
             : confirmation.count === 1
               ? `Your spot in ${confirmation.ticketSummary} at ${event.title} is locked in.`
               : `Your ${confirmation.count} tickets to ${event.title} are locked in.`}

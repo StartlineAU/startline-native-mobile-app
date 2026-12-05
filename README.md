@@ -74,9 +74,16 @@ Production bot protection uses the hosted challenge at
 with the returned Turnstile token. Staging and local development intentionally
 fail open on the server.
 
-Stripe payments use PaymentSheet and the existing `/api/checkout` PaymentIntent.
-Paid registrations are still created by the web Stripe webhook, so the app shows
-“payment received / entry being confirmed” until the server confirms the entry.
+Stripe payments use PaymentSheet against the existing `/api/checkout`
+PaymentIntent. The app records the terms on the intent, then waits for
+`/api/checkout/status` to confirm the entry before showing it as registered;
+PaymentSheet closing on its own is not treated as a completed registration.
+
+For preview and staging builds, set `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` as an
+EAS **preview** environment variable to a `pk_test_…` key. Apple Pay and Google
+Pay test mode follow that key, not `__DEV__`. The full staging checklist lives in
+[the Startline docs](https://github.com/StartlineAU/startline-docs/blob/main/payments/native-staging.md).
+Stripe secret keys and webhook signing secrets never belong in an Expo variable.
 
 ## App identity
 

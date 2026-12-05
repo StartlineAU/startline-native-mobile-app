@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import {
   Bell,
   CheckCheck,
@@ -10,7 +10,7 @@ import {
   Undo2,
   UserCheck,
 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -53,6 +53,15 @@ export default function ActivityScreen() {
   const savedEventsQuery = useSavedEventsHydrated(savedIdsQuery.data);
   const followingQuery = useFollowing(authenticated);
   const notificationsQuery = useUserNotifications(authenticated);
+
+  // A refund or cancellation can land while the athlete is on another tab.
+  // Refetch when Activity regains focus so the status is not stale.
+  useFocusEffect(
+    useCallback(() => {
+      if (!authenticated) return;
+      void queryClient.invalidateQueries({ queryKey: ['user-registrations'] });
+    }, [authenticated]),
+  );
 
   const registrations = registrationsQuery.data ?? [];
   const savedEvents = savedEventsQuery.data ?? [];
